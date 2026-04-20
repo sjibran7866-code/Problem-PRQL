@@ -1,0 +1,172 @@
+diff --git a/prqlc/prqlc/tests/integration/sql.rs b/prqlc/prqlc/tests/integration/sql.rs
+index 6b7aac28..2a4a3cd9 100644
+--- a/prqlc/prqlc/tests/integration/sql.rs
++++ b/prqlc/prqlc/tests/integration/sql.rs
+@@ -4465,6 +4465,167 @@ fn test_case_03() {
+     );
+ }
+ 
++#[test]
++fn test_case_in_aggregate_with_arithmetic() {
++    // Case expression inside aggregate combined with arithmetic should not
++    // be split into a CTE — the full expression must stay in one SELECT.
++    assert_snapshot!(compile(r###"
++    from employees
++    group {department} (aggregate {
++      pct = (sum (case [is_active == true => 1, true => 0])) * 100 / (count this)
++    })
++    "###).unwrap(),
++        @"
++    SELECT
++      department,
++      COALESCE(
++        SUM(
++          CASE
++            WHEN is_active = true THEN 1
++            ELSE 0
++          END
++        ),
++        0
++      ) * 100 / COUNT(*) AS pct
++    FROM
++      employees
++    GROUP BY
++      department
++    "
++    );
++}
++
++#[test]
++fn test_case_in_aggregate_standalone() {
++    // Case inside aggregate without arithmetic — baseline, should be inline.
++    assert_snapshot!(compile(r###"
++    from employees
++    group {department} (aggregate {
++      active_count = sum (case [is_active == true => 1, true => 0])
++    })
++    "###).unwrap(),
++        @"
++    SELECT
++      department,
++      COALESCE(
++        SUM(
++          CASE
++            WHEN is_active = true THEN 1
++            ELSE 0
++          END
++        ),
++        0
++      ) AS active_count
++    FROM
++      employees
++    GROUP BY
++      department
++    "
++    );
++}
++
++#[test]
++fn test_case_in_aggregate_multiple() {
++    // Multiple case-aggregate expressions with arithmetic in one group.
++    assert_snapshot!(compile(r###"
++    from employees
++    group {department} (aggregate {
++      active_pct = (sum (case [is_active == true => 1, true => 0])) * 100 / (count this),
++      senior_pct = (sum (case [years > 5 => 1, true => 0])) * 100 / (count this)
++    })
++    "###).unwrap(),
++        @"
++    SELECT
++      department,
++      COALESCE(
++        SUM(
++          CASE
++            WHEN is_active = true THEN 1
++            ELSE 0
++          END
++        ),
++        0
++      ) * 100 / COUNT(*) AS active_pct,
++      COALESCE(
++        SUM(
++          CASE
++            WHEN years > 5 THEN 1
++            ELSE 0
++          END
++        ),
++        0
++      ) * 100 / COUNT(*) AS senior_pct
++    FROM
++      employees
++    GROUP BY
++      department
++    "
++    );
++}
++
++#[test]
++fn test_case_in_aggregate_addition() {
++    // Case aggregate combined with another aggregate via addition.
++    assert_snapshot!(compile(r###"
++    from employees
++    group {department} (aggregate {
++      score = (sum (case [rating > 3 => 1, true => 0])) + (count this)
++    })
++    "###).unwrap(),
++        @"
++    SELECT
++      department,
++      COALESCE(
++        SUM(
++          CASE
++            WHEN rating > 3 THEN 1
++            ELSE 0
++          END
++        ),
++        0
++      ) + COUNT(*) AS score
++    FROM
++      employees
++    GROUP BY
++      department
++    "
++    );
++}
++
++#[test]
++fn test_case_in_aggregate_multi_branch() {
++    // Case with multiple branches inside aggregate with arithmetic.
++    assert_snapshot!(compile(r###"
++    from orders
++    group {region} (aggregate {
++      weighted = (sum (case [
++        priority == "high" => amount * 3,
++        priority == "medium" => amount * 2,
++        true => amount
++      ])) / (count this)
++    })
++    "###).unwrap(),
++        @"
++    SELECT
++      region,
++      COALESCE(
++        SUM(
++          CASE
++            WHEN priority = 'high' THEN amount * 3
++            WHEN priority = 'medium' THEN amount * 2
++            ELSE amount
++          END
++        ),
++        0
++      ) / COUNT(*) AS weighted
++    FROM
++      orders
++    GROUP BY
++      region
++    "
++    );
++}
++
+ #[test]
+ fn test_sql_options() {
+     let options = Options::default();

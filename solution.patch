@@ -1,0 +1,17 @@
+diff --git a/prqlc/prqlc/src/sql/pq/anchor.rs b/prqlc/prqlc/src/sql/pq/anchor.rs
+index 45ba09b9..65132005 100644
+--- a/prqlc/prqlc/src/sql/pq/anchor.rs
++++ b/prqlc/prqlc/src/sql/pq/anchor.rs
+@@ -529,7 +529,11 @@ pub(super) fn get_requirements(
+                     // plain expressions can be included in anything less complex than Aggregation
+                     Complexity::Plain => Complexity::Aggregation,
+ 
+-                    // anything more complex can only use included in other plain expressions.
++                    // aggregation functions (e.g. SUM, COUNT) can contain non-groupable
++                    // sub-expressions such as CASE, because the aggregate wraps them.
++                    Complexity::Aggregation if compute.is_aggregation => Complexity::NonGroup,
++
++                    // anything more complex can only be included in other plain expressions.
+                     // in other words: complex expressions (aggregation, window functions) cannot
+                     // be defined within other expressions.
+                     _ => Complexity::Plain,
